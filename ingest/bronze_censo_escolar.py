@@ -31,6 +31,15 @@ DELIMITADOR = ";"
 BLOCO = 8 * 1024 * 1024
 
 
+def conninfo_pg() -> str:
+    return (
+        f"host={os.environ.get('POSTGRES_HOST', '127.0.0.1')} "
+        f"port={os.environ.get('POSTGRES_PORT', '5432')} "
+        f"dbname={os.environ['POSTGRES_DB']} user={os.environ['POSTGRES_USER']} "
+        f"password={os.environ['POSTGRES_PASSWORD']}"
+    )
+
+
 def md5_arquivo(caminho: Path) -> str:
     h = hashlib.md5()
     with caminho.open("rb") as f:
@@ -67,8 +76,9 @@ def ler_cabecalho(caminho: Path, encoding: str) -> list[str]:
     return colunas
 
 
-def gravar_parquet(caminho: Path, colunas: list[str], encoding: str, ano: int) -> Path:
-    destino = Path("data/bronze/censo_escolar") / f"ano={ano}" / "microdados_ed_basica.parquet"
+def gravar_parquet(caminho: Path, colunas: list[str], encoding: str, ano: int,
+                   nome: str = "microdados_ed_basica") -> Path:
+    destino = Path("data/bronze/censo_escolar") / f"ano={ano}" / f"{nome}.parquet"
     destino.parent.mkdir(parents=True, exist_ok=True)
     leitor = pacsv.open_csv(
         caminho,
@@ -87,16 +97,12 @@ def gravar_parquet(caminho: Path, colunas: list[str], encoding: str, ano: int) -
     return destino
 
 
-def carregar_postgres(caminho: Path, colunas: list[str], enc_pg: str, ano: int) -> tuple[str, int]:
-    tabela = f"bronze.censo_escolar_escola_{ano}"
+def carregar_postgres(caminho: Path, colunas: list[str], enc_pg: str, ano: int,
+                      tabela: str | None = None) -> tuple[str, int]:
+    tabela = tabela or f"bronze.censo_escolar_escola_{ano}"
     # no Postgres as colunas ficam em minúsculas, sem aspas necessárias no SQL
     ddl_colunas = ",\n  ".join(f'"{c.lower()}" TEXT' for c in colunas)
-    conninfo = (
-        f"host={os.environ.get('POSTGRES_HOST', '127.0.0.1')} "
-        f"port={os.environ.get('POSTGRES_PORT', '5432')} "
-        f"dbname={os.environ['POSTGRES_DB']} user={os.environ['POSTGRES_USER']} "
-        f"password={os.environ['POSTGRES_PASSWORD']}"
-    )
+    conninfo = conninfo_pg()
     with psycopg.connect(conninfo) as conn, conn.cursor() as cur:
         # CASCADE: a view da silver depende desta tabela; o dbt a recria no próximo build
         cur.execute(f"DROP TABLE IF EXISTS {tabela} CASCADE")
@@ -119,12 +125,7 @@ def carregar_postgres(caminho: Path, colunas: list[str], enc_pg: str, ano: int) 
 
 
 def registrar_carga(ano, arquivo, md5, md5_ok, tabela, linhas, n_colunas) -> None:
-    conninfo = (
-        f"host={os.environ.get('POSTGRES_HOST', '127.0.0.1')} "
-        f"port={os.environ.get('POSTGRES_PORT', '5432')} "
-        f"dbname={os.environ['POSTGRES_DB']} user={os.environ['POSTGRES_USER']} "
-        f"password={os.environ['POSTGRES_PASSWORD']}"
-    )
+    conninfo = conninfo_pg()
     with psycopg.connect(conninfo) as conn:
         conn.execute(
             """

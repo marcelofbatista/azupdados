@@ -1,4 +1,6 @@
-"""Download (LANDING) dos microdados do Censo Escolar (INEP): só o arquivo de escolas (microdados_ed_basica).
+"""Download (LANDING) dos microdados do Censo Escolar (INEP): só os arquivos por escola.
+Até 2024 é um único microdados_ed_basica_<ano>.csv; desde 2025 o INEP publica Tabela_<Tema>_<ano>_v2.csv
+separadas (armadilha 15), extraídas para data/landing/censo_escolar/tabelas_<ano>/.
 
 Baixa o zip oficial, guarda o zip e o md5 em data/landing/censo_escolar/_zips/, e extrai para
 data/landing/censo_escolar/ apenas:
@@ -59,13 +61,25 @@ def nome_legivel(info: zipfile.ZipInfo) -> str:
         return Path(info.filename).name
 
 
-def extrair(zip_path: Path, ano: int) -> None:
+TEMAS_2025 = ("Escola", "Matricula", "Turma", "Docente", "Gestor_Escolar", "Curso_Tecnico")
+
+
+def extrair(zip_path: Path, ano: int) -> str:
+    """Extrai o que a bronze carrega. Devolve o layout encontrado:
+    'unico'   — até 2024: um microdados_ed_basica_<ano>.csv com tudo por escola;
+    'tabelas' — desde 2025: Tabela_<Tema>_<ano>_v2.csv separadas (Escola, Matricula, Turma, Docente…),
+                todas com uma linha por escola e a chave CO_ENTIDADE (armadilha 15)."""
     with zipfile.ZipFile(zip_path) as z:
         nomes = [n for n in z.namelist() if not n.endswith("/")]
         csv = [n for n in nomes if re.search(rf"microdados_ed_basica_{ano}\.csv$", n, re.IGNORECASE)]
-        if len(csv) != 1:
-            sys.exit(f"esperava 1 microdados_ed_basica_{ano}.csv no zip; achei {csv}. Conteúdo: {nomes[:30]}")
-        alvos = {csv[0]: DESTINO / Path(csv[0]).name}
+        tabelas = [n for n in nomes if re.search(rf"/Tabela_[A-Za-z_]+_{ano}(_v\d+)?\.csv$", n, re.IGNORECASE)]
+        if len(csv) == 1:
+            layout, alvos = "unico", {csv[0]: DESTINO / Path(csv[0]).name}
+        elif tabelas:
+            layout = "tabelas"
+            alvos = {n: DESTINO / f"tabelas_{ano}" / Path(n).name for n in tabelas}
+        else:
+            sys.exit(f"nem microdados_ed_basica_{ano}.csv nem Tabela_*_{ano}*.csv no zip. Conteúdo: {nomes[:30]}")
         for n in nomes:
             base = nome_legivel(z.getinfo(n))
             if "md5" in base.lower() and str(ano) in base:
@@ -77,6 +91,7 @@ def extrair(zip_path: Path, ano: int) -> None:
             with z.open(n) as origem, destino.open("wb") as saida:
                 shutil.copyfileobj(origem, saida, 1 << 20)
             print(f"  extraído: {destino} ({destino.stat().st_size / 1e6:.1f} MB)")
+    return layout
 
 
 def main() -> None:
@@ -94,9 +109,11 @@ def main() -> None:
     md5 = hashlib.md5(arq.read_bytes()).hexdigest()
     (zips / f"{arq.name}.md5").write_text(f"{md5}  {arq.name}\n{url}\n")
     print(f"md5 do zip: {md5}")
-    extrair(arq, args.ano)
-    print(f"\nPróximo passo: make bronze-censo ARQ=data/landing/censo_escolar/microdados_ed_basica_{args.ano}.csv "
-          f"ANO={args.ano}  (+ MD5=<arquivo em md5/> se o INEP incluiu um)")
+    if extrair(arq, args.ano) == "tabelas":
+        print(f"\nLayout novo (tabelas separadas). Próximo passo: make bronze-censo-tabelas ANO={args.ano}")
+    else:
+        print(f"\nPróximo passo: make bronze-censo ARQ=data/landing/censo_escolar/microdados_ed_basica_{args.ano}.csv "
+              f"ANO={args.ano}  (+ MD5=<arquivo em md5/> se o INEP incluiu um)")
 
 
 if __name__ == "__main__":

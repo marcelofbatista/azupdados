@@ -4,7 +4,7 @@ PY    := $(VENV)/bin/python
 DBT_THREADS ?= 2
 DBT   := cd dbt/azupdados && DBT_PROFILES_DIR=. ../../$(VENV)/bin/dbt
 
-.PHONY: setup up down psql sql bronze-censo censo-baixar sedap-extrair bronze-sedap bronze-ideb certs-inep indicadores-sondar indicadores-baixar bronze-indicadores saeb-sondar saeb-baixar saeb-inventario spark-setup saeb-dicionario saeb-bronze saeb-verificar-escola saeb-silver saeb-agregar bronze-saeb-resultados dbt-deps dbt-build dbt-build-full dbt-docs lint
+.PHONY: setup up down psql sql bronze-censo bronze-censo-tabelas censo-baixar sedap-extrair bronze-sedap bronze-ideb certs-inep indicadores-sondar indicadores-baixar bronze-indicadores saeb-sondar saeb-baixar saeb-inventario spark-setup saeb-dicionario saeb-bronze saeb-verificar-escola saeb-silver saeb-agregar bronze-saeb-resultados dbt-deps dbt-build dbt-build-full dbt-docs lint
 
 setup:            ## cria o venv e instala dependências
 	python3 -m venv $(VENV)
@@ -27,6 +27,9 @@ sql:              ## roda SQL vindo da entrada padrão (sem terminal):  make sql
 
 bronze-censo:     ## make bronze-censo ARQ=<csv> ANO=<ano> [MD5=<arquivo md5 oficial>]
 	set -a; source .env; set +a; $(PY) ingest/bronze_censo_escolar.py --arquivo $(ARQ) --ano $(ANO) $(if $(MD5),--md5-oficial $(MD5),)
+
+bronze-censo-tabelas: ## Censo no layout de tabelas separadas (desde 2025, armadilha 15): make bronze-censo-tabelas ANO=2025
+	set -a; source .env; set +a; $(PY) ingest/bronze_censo_escolar_tabelas.py --ano $(ANO)
 
 censo-baixar:     ## baixa o zip do Censo Escolar do INEP e extrai o CSV de escolas  [ANO=2014 URL=<link, se o padrão falhar>]
 	$(PY) ingest/baixar_censo_inep.py --ano $(ANO) $(if $(URL),--url $(URL))
