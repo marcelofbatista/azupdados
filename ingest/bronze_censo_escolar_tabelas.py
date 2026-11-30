@@ -25,10 +25,9 @@ import re
 import sys
 from pathlib import Path
 
+import bronze_censo_escolar as bce
 import psycopg
 from psycopg import sql
-
-import bronze_censo_escolar as bce
 
 ORIGEM = Path("data/landing/censo_escolar")
 # temas que entram na linha larga por escola, na ordem de prioridade das colunas repetidas
